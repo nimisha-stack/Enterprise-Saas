@@ -13,14 +13,42 @@ class LLMClient(Protocol):
     def extract_json(self, system: str, user: str) -> dict: ...
 
 
+import logging
+import time
+
+log = logging.getLogger("recruit.llm")
+
+
 def _parse_json(text: str) -> dict:
-    """Strip accidental markdown fences and parse. Raises on invalid JSON."""
+    """Strip markdown fences and parse. If the model added prose around the JSON,
+    salvage the outermost {...} block before giving up."""
     cleaned = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.MULTILINE).strip()
-    return json.loads(cleaned)
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError:
+        start, end = cleaned.find("{"), cleaned.rfind("}")
+        if start != -1 and end > start:
+            return json.loads(cleaned[start:end + 1])
+        raise
+
+
+def _with_retry(fn, attempts: int = 3, base_delay: float = 0.8):
+    """Retry transient LLM/network/JSON errors with exponential backoff."""
+    last = None
+    for i in range(attempts):
+        try:
+            return fn()
+        except Exception as exc:  # noqa: BLE001 — provider SDKs raise varied types
+            last = exc
+            if i == attempts - 1:
+                break
+            log.warning("LLM call failed (attempt %d/%d): %s", i + 1, attempts, exc)
+            time.sleep(base_delay * (2 ** i))
+    raise last
 
 
 # ---------------------------------------------------------------------------
-# Real Claude client
+# Anthropic (Claude)
 # ---------------------------------------------------------------------------
 class ClaudeLLM:
     def __init__(self, api_key: str, model: str = "claude-sonnet-4-6", max_tokens: int = 1500):
@@ -30,14 +58,38 @@ class ClaudeLLM:
         self._max_tokens = max_tokens
 
     def extract_json(self, system: str, user: str) -> dict:
-        msg = self._client.messages.create(
-            model=self._model,
-            max_tokens=self._max_tokens,
-            system=system,
-            messages=[{"role": "user", "content": user}],
-        )
-        text = "".join(b.text for b in msg.content if getattr(b, "type", None) == "text")
-        return _parse_json(text)
+        def _call():
+            msg = self._client.messages.create(
+                model=self._model, max_tokens=self._max_tokens,
+                system=system, messages=[{"role": "user", "content": user}],
+            )
+            text = "".join(b.text for b in msg.content if getattr(b, "type", None) == "text")
+            return _parse_json(text)
+        return _with_retry(_call)
+
+
+# ---------------------------------------------------------------------------
+# OpenAI (ChatGPT)
+# ---------------------------------------------------------------------------
+class OpenAILLM:
+    def __init__(self, api_key: str, model: str = "gpt-4o-mini", max_tokens: int = 1500):
+        from openai import OpenAI  # lazy import
+        self._client = OpenAI(api_key=api_key)
+        self._model = model
+        self._max_tokens = max_tokens
+
+    def extract_json(self, system: str, user: str) -> dict:
+        def _call():
+            resp = self._client.chat.completions.create(
+                model=self._model, max_tokens=self._max_tokens,
+                response_format={"type": "json_object"},   # forces valid JSON
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user},
+                ],
+            )
+            return _parse_json(resp.choices[0].message.content or "{}")
+        return _with_retry(_call)
 
 
 # ---------------------------------------------------------------------------
@@ -92,3 +144,28 @@ def _first_float(matches: list[str], default: float) -> float:
 
 def _first_int(matches: list[str], default: int) -> int:
     return int(matches[0]) if matches else default
+
+
+# ---------------------------------------------------------------------------
+# Provider factory — chooses by env. Used by deps.get_llm().
+# ---------------------------------------------------------------------------
+def build_llm():
+    """Pick the LLM provider from settings:
+       LLM_PROVIDER = "openai" | "anthropic" | "stub" (default: auto-detect by key)."""
+    from app.config import get_settings
+    s = get_settings()
+    provider = (s.llm_provider or "").lower()
+
+    if provider == "stub":
+        return StubLLM()
+    if provider == "openai" or (not provider and s.openai_api_key):
+        if not s.openai_api_key:
+            log.warning("LLM_PROVIDER=openai but OPENAI_API_KEY is empty; using stub")
+            return StubLLM()
+        return OpenAILLM(s.openai_api_key, s.openai_model)
+    if provider == "anthropic" or (not provider and s.anthropic_api_key):
+        if not s.anthropic_api_key:
+            log.warning("LLM_PROVIDER=anthropic but ANTHROPIC_API_KEY is empty; using stub")
+            return StubLLM()
+        return ClaudeLLM(s.anthropic_api_key, s.llm_model)
+    return StubLLM()

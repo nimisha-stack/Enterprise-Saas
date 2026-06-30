@@ -3,6 +3,13 @@ uvicorn[standard]>=0.29
 pydantic>=2.6
 psycopg[binary,pool]>=3.1
 httpx>=0.27
-anthropic>=0.40
-python-jose[cryptography]>=3.3   # JWT/OAuth validation
+python-jose[cryptography]>=3.3
 pytest>=8.0
+
+# LLM providers (install the one you use; both are light clients)
+anthropic>=0.40
+openai>=1.40
+
+# Resume file parsing (production)
+pypdf>=4.2
+python-docx>=1.1

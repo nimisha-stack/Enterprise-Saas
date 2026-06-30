@@ -27,7 +27,9 @@ same origin — no separate backend URL, no CORS.
    - `DATABASE_URL` = the Supabase pooler string
    - `AUTH_MODE` = `dev`
    - `NEXT_PUBLIC_DEV_TOKEN` = `org:org-demo;user:user-demo;role:admin;email:you@fieldassist.com`
-   - `ANTHROPIC_API_KEY` = optional (omit to use the deterministic stub scorer)
+   - `LLM_PROVIDER` = `openai` (or `anthropic`, or leave empty for the stub scorer)
+   - `OPENAI_API_KEY` = `sk-...`  ·  `OPENAI_MODEL` = `gpt-4o-mini` (default)
+   - `ANTHROPIC_API_KEY` = `sk-ant-...` (only if using Claude)
    - `NEXT_PUBLIC_API_BASE` = `/api` (default; only change if the API is elsewhere)
 4. **Deploy.** Frontend at `/`, API at `/api` (docs at `/api/docs`, health at `/api/health`).
 
@@ -48,3 +50,27 @@ cd api && pip install -r ../requirements.txt && PYTHONPATH=. uvicorn index:app -
 - **Supabase free** pauses the DB after 7 days idle — resume it from the dashboard.
 - If the deploy hits a function-size limit, remove `python-jose[cryptography]` from
   `requirements.txt` (only needed for real OAuth; `AUTH_MODE=dev` doesn't use it).
+
+## Going from demo to production
+
+Already in the code:
+- **LLM provider switch** — set `LLM_PROVIDER=openai` + `OPENAI_API_KEY` to use ChatGPT,
+  or `anthropic` + `ANTHROPIC_API_KEY` for Claude. Calls retry on transient errors and
+  repair malformed JSON.
+- **Résumé parsing** — `app/services/resume_parser.py` extracts text from PDF/DOCX.
+
+What you must still do for real use (not just code):
+1. **Real login** — switch `AUTH_MODE=oidc` and validate JWTs from an identity provider.
+   Supabase Auth (you already have Supabase) is the easiest fit; set `OAUTH_ISSUER`,
+   `OAUTH_AUDIENCE`, and the org/role claim names, and add a login page on the frontend.
+2. **Validate against the live database** — run a real screening end to end on Supabase
+   and watch the Vercel logs; the SQL is written to the schema but should be exercised
+   with real rows before trusting it.
+3. **Connect a real ATS** — put live Freshteam credentials in an integration row and
+   confirm the field mappings against your tenant.
+4. **Always-on worker** — Vercel free runs the email/reminder tick once daily. For
+   real-time email + reminders, run `worker.py` on an always-on host (Render/Railway/Fly)
+   or hit `/api/tasks/tick` every few minutes from an external scheduler.
+5. **Secrets + security** — rotate the Supabase password, set a strong `CRON_SECRET`,
+   keep keys only in Vercel env (never in git), and review tenant isolation before
+   onboarding multiple organizations.

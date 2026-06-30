@@ -63,9 +63,8 @@ def get_repo(user: CurrentUser = Depends(get_current_user)) -> PgRepository:
 
 
 def get_llm():
-    if _settings.anthropic_api_key:
-        return ClaudeLLM(_settings.anthropic_api_key, _settings.llm_model)
-    return StubLLM()   # dev fallback
+    from app.llm import build_llm
+    return build_llm()
 
 
 def get_ats_connector(user: CurrentUser = Depends(get_current_user)) -> ATSConnector:
