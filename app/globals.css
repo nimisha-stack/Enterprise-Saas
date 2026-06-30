@@ -1,0 +1,55 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap");
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: #faf9f6;
+  --surface: #ffffff;
+  --surface-2: #f5f4f0;
+  --text: #1b1b19;
+  --text-2: #6f6e69;
+  --text-3: #9c9a93;
+  --border: #eae8e2;
+  --border-strong: #ddd9d1;
+  --accent: #5a47e0;
+  --accent-weak: #ece9fb;
+  --shortlist: #0c9b6b;
+  --shortlist-bg: #e2f4ec;
+  --review: #b67d09;
+  --review-bg: #fbf1d8;
+  --reject: #d64545;
+  --reject-bg: #fbe9e9;
+}
+
+@layer base {
+  html { -webkit-font-smoothing: antialiased; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Inter", system-ui, sans-serif;
+    font-feature-settings: "cv05", "ss01";
+  }
+  * { border-color: var(--border); }
+  ::selection { background: var(--accent-weak); }
+}
+
+@layer components {
+  .card {
+    @apply bg-surface border border-line rounded-card shadow-card;
+  }
+  .num { font-family: "JetBrains Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+  .eyebrow {
+    @apply text-2xs font-semibold uppercase tracking-wider text-ink-3;
+  }
+  .focusable:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
